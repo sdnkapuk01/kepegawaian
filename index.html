@@ -22,23 +22,28 @@
 
   <script>
     const PORTAL_URL = 'https://sdnkapuk01.github.io/';
-    const MODULE_KEY = 'kepegawaian'; // Ubah sesuai modul: 'kesiswaan', 'surat-masuk', 'surat-keluar', 'generator-soal'
+    const SESSION_KEY = 'sdnkapuk01_portal_session_v1';
+    const MODULE_KEY = 'kepegawaian';
     const GAS_APP_URL = 'https://script.google.com/macros/s/AKfycbzJ3ec2CBnfxJ36A8MSCGDzToG1sAMeieeEHd5AMFXrrAinc4ML2xdTM6oCih-7RGbhPA/exec';
+
+    function redirectToPortal() {
+      localStorage.removeItem(SESSION_KEY);
+      window.location.replace(PORTAL_URL);
+    }
 
     (function initSecureIframe() {
       const container = document.getElementById('app-container');
 
       try {
-        const raw = localStorage.getItem('sdnkapuk01_portal_session_v1');
+        const raw = localStorage.getItem(SESSION_KEY);
         if (!raw) {
-          window.location.replace(PORTAL_URL);
+          redirectToPortal();
           return;
         }
 
         const session = JSON.parse(raw);
         if (!session || !session.token || Date.now() > session.expiresAt) {
-          localStorage.removeItem('sdnkapuk01_portal_session_v1');
-          window.location.replace(PORTAL_URL);
+          redirectToPortal();
           return;
         }
 
@@ -62,6 +67,7 @@
         targetUrl.searchParams.set('role', session.role);
         targetUrl.searchParams.set('user', session.username);
         targetUrl.searchParams.set('nama', session.nama);
+        targetUrl.searchParams.set('module', MODULE_KEY);
 
         container.innerHTML = `
           <iframe
@@ -70,8 +76,32 @@
             allow="clipboard-read; clipboard-write; camera; microphone"
             loading="eager"
           ></iframe>`;
+
+        // Sinkronisasi real-time jika user logout dari tab Portal Utama
+        window.addEventListener('storage', (event) => {
+          if (event.key === SESSION_KEY && !event.newValue) {
+            redirectToPortal();
+          }
+        });
+
+        // Cek berkala masa berlaku sesi (12 jam) setiap 30 detik
+        setInterval(() => {
+          const currentRaw = localStorage.getItem(SESSION_KEY);
+          if (!currentRaw) {
+            redirectToPortal();
+            return;
+          }
+          try {
+            const currentSession = JSON.parse(currentRaw);
+            if (!currentSession || !currentSession.token || Date.now() > currentSession.expiresAt) {
+              redirectToPortal();
+            }
+          } catch (err) {
+            redirectToPortal();
+          }
+        }, 30000);
       } catch (e) {
-        window.location.replace(PORTAL_URL);
+        redirectToPortal();
       }
     })();
   </script>
