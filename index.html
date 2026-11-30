@@ -47,9 +47,10 @@
           return;
         }
 
-        // Cek hak akses modul untuk operator
-        const allowed = Array.isArray(session.allowedModules) ? session.allowedModules : ['ALL'];
-        if (session.role !== 'admin' && !allowed.includes('ALL') && !allowed.includes(MODULE_KEY)) {
+        // Cek hak akses modul untuk operator (case-insensitive)
+        const rawAllowed = Array.isArray(session.allowedModules) ? session.allowedModules : ['ALL'];
+        const allowed = rawAllowed.map(m => String(m || '').trim().toLowerCase());
+        if (String(session.role || '').toLowerCase() !== 'admin' && !allowed.includes('all') && !allowed.includes(MODULE_KEY.toLowerCase())) {
           container.innerHTML = `
             <div class="guard-msg">
               <div>
@@ -64,42 +65,18 @@
         // Bangun URL GAS dengan parameter sesi dari Portal
         const targetUrl = new URL(GAS_APP_URL);
         targetUrl.searchParams.set('token', session.token);
-        targetUrl.searchParams.set('role', session.role || 'viewer');
-        targetUrl.searchParams.set('user', session.username || '');
-        targetUrl.searchParams.set('nama', session.nama || '');
+        targetUrl.searchParams.set('role', session.role);
+        targetUrl.searchParams.set('user', session.username);
+        targetUrl.searchParams.set('nama', session.nama);
         targetUrl.searchParams.set('module', MODULE_KEY);
 
         container.innerHTML = `
           <iframe
-            id="gas-module-frame"
             src="${targetUrl.toString()}"
             title="Kepegawaian - SDN Kapuk 01"
             allow="clipboard-read; clipboard-write; camera; microphone"
             loading="eager"
           ></iframe>`;
-
-        const iframeEl = document.getElementById('gas-module-frame');
-        const sendSessionToFrame = () => {
-          if (iframeEl && iframeEl.contentWindow) {
-            iframeEl.contentWindow.postMessage({
-              type: 'SDNKAPUK01_PORTAL_SESSION',
-              session: {
-                token: session.token,
-                role: session.role || 'viewer',
-                user: session.username || '',
-                nama: session.nama || '',
-                module: MODULE_KEY
-              }
-            }, '*');
-          }
-        };
-
-        iframeEl.addEventListener('load', sendSessionToFrame);
-        window.addEventListener('message', (event) => {
-          if (event.data && event.data.type === 'SDNKAPUK01_REQUEST_SESSION') {
-            sendSessionToFrame();
-          }
-        });
 
         // Sinkronisasi real-time jika user logout dari tab Portal Utama
         window.addEventListener('storage', (event) => {
