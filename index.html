@@ -21,13 +21,13 @@
   <div id="app-container" style="width:100%; height:100%;"></div>
 
   <script>
-    const PORTAL_URL = 'https://sdnkapuk01.github.io/hebat/';
+    const PORTAL_URL = 'https://sdnkapuk01.github.io/';
     const SESSION_KEY = 'sdnkapuk01_portal_session_v1';
     const MODULE_KEY = 'kepegawaian';
-    const GAS_APP_URL = 'https://script.google.com/macros/s/AKfycbxt4A3TAD9VVq95dhdSLAwkf4vCb7KpJ0xa6PZtfHi9bd3-Vmn9oNruBT38IlmuxRbKZA/exec';
+    const GAS_APP_URL = 'https://script.google.com/macros/s/AKfycbzJ3ec2CBnfxJ36A8MSCGDzToG1sAMeieeEHd5AMFXrrAinc4ML2xdTM6oCih-7RGbhPA/exec';
 
     function redirectToPortal() {
-      localStorage.removeItem(SESSION_KEY);
+      try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
       window.location.replace(PORTAL_URL);
     }
 
@@ -35,22 +35,52 @@
       const container = document.getElementById('app-container');
 
       try {
+        // Baca parameter URL jika dikirim langsung dari Portal SSO, atau fallback ke localStorage
+        const urlParams = new URLSearchParams(window.location.search || '');
+        const urlSsoToken = (urlParams.get('sso_token') || '').trim();
+        const urlToken = (urlParams.get('token') || '').trim();
+        const activeUrlToken = urlSsoToken || urlToken;
+
+        let session = null;
         const raw = localStorage.getItem(SESSION_KEY);
-        if (!raw) {
+        if (raw) {
+          session = JSON.parse(raw);
+        }
+
+        if (activeUrlToken) {
+          const expiresAt = (session && session.expiresAt && session.expiresAt > Date.now())
+            ? session.expiresAt
+            : (Date.now() + 12 * 60 * 60 * 1000);
+
+          session = {
+            token: urlToken || activeUrlToken,
+            sso_token: urlSsoToken || activeUrlToken,
+            role: (urlParams.get('role') || (session && session.role) || 'admin').trim(),
+            username: (urlParams.get('user') || urlParams.get('username') || (session && session.username) || '').trim(),
+            nama: (urlParams.get('nama') || (session && session.nama) || 'Pengguna Portal').trim(),
+            allowedModules: (session && Array.isArray(session.allowedModules)) ? session.allowedModules : ['ALL'],
+            expiresAt: expiresAt
+          };
+
+          try {
+            localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+          } catch (storageErr) {}
+        }
+
+        if (!session || (!session.token && !session.sso_token) || (session.expiresAt && Date.now() > session.expiresAt)) {
           redirectToPortal();
           return;
         }
 
-        const session = JSON.parse(raw);
-        if (!session || !session.token || Date.now() > session.expiresAt) {
-          redirectToPortal();
-          return;
-        }
+        const effectiveToken = session.sso_token || session.token;
+        const effectiveRole = String(session.role || 'viewer').trim();
+        const effectiveUser = String(session.username || session.user || '').trim();
+        const effectiveNama = String(session.nama || '').trim();
 
         // Cek hak akses modul untuk operator (case-insensitive)
         const rawAllowed = Array.isArray(session.allowedModules) ? session.allowedModules : ['ALL'];
         const allowed = rawAllowed.map(m => String(m || '').trim().toLowerCase());
-        if (String(session.role || '').toLowerCase() !== 'admin' && !allowed.includes('all') && !allowed.includes(MODULE_KEY.toLowerCase())) {
+        if (effectiveRole.toLowerCase() !== 'admin' && !allowed.includes('all') && !allowed.includes(MODULE_KEY.toLowerCase())) {
           container.innerHTML = `
             <div class="guard-msg">
               <div>
@@ -62,13 +92,16 @@
           return;
         }
 
-        // Bangun URL GAS dengan parameter sesi dari Portal
+        // Bangun URL GAS dengan parameter sesi dari Portal secara lengkap
         const targetUrl = new URL(GAS_APP_URL);
-        targetUrl.searchParams.set('token', session.token);
-        targetUrl.searchParams.set('role', session.role);
-        targetUrl.searchParams.set('user', session.username);
-        targetUrl.searchParams.set('nama', session.nama);
+        targetUrl.searchParams.set('token', effectiveToken);
+        targetUrl.searchParams.set('sso_token', effectiveToken);
+        targetUrl.searchParams.set('role', effectiveRole);
+        targetUrl.searchParams.set('user', effectiveUser);
+        targetUrl.searchParams.set('username', effectiveUser);
+        targetUrl.searchParams.set('nama', effectiveNama);
         targetUrl.searchParams.set('module', MODULE_KEY);
+        targetUrl.searchParams.set('modul', MODULE_KEY);
 
         container.innerHTML = `
           <iframe
@@ -94,7 +127,7 @@
           }
           try {
             const currentSession = JSON.parse(currentRaw);
-            if (!currentSession || !currentSession.token || Date.now() > currentSession.expiresAt) {
+            if (!currentSession || (!currentSession.token && !currentSession.sso_token) || (currentSession.expiresAt && Date.now() > currentSession.expiresAt)) {
               redirectToPortal();
             }
           } catch (err) {
